@@ -1,6 +1,7 @@
 """Telegram-клиент. Аудио отправляется в FastAPI без записи на диск."""
 import logging
 import os
+from urllib.parse import urlsplit
 
 import httpx
 from telegram.error import TelegramError
@@ -17,7 +18,8 @@ async def start(update, context):
 
 async def forward(audio):
     url = os.getenv("NEWS_SERVER", "http://127.0.0.1:8765").rstrip("/")
-    async with httpx.AsyncClient(timeout=600) as client:
+    local = urlsplit(url).hostname in {"127.0.0.1", "localhost", "::1"}
+    async with httpx.AsyncClient(timeout=600, trust_env=not local) as client:
         response = await client.post(url + "/predict",
                                      files={"audio": ("voice.ogg", audio, "audio/ogg")})
     if response.status_code in (400, 413):

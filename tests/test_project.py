@@ -163,3 +163,40 @@ def test_weighted_scores_match_benchmark():
     direct = mix_scores(table[KERNEL], table["LR + CNN + RuBERT"], .75)
     np.testing.assert_allclose(combine(table, BLENDS[WEIGHTED]), direct)
     np.testing.assert_allclose(table[WEIGHTED], direct)
+
+
+def test_local_demo_page_and_browser_recording(server):
+    import subprocess
+
+    page = server.get("/")
+    assert page.status_code == 200 and "Записать голос" in page.text
+    assert server.get("/voice.ogg").content == VOICE
+    recording = subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-c:a", "copy", "-f", "webm", "pipe:1"],
+        input=VOICE,
+    )
+    response = server.post("/predict", files={"audio": ("voice", recording, "audio/webm")})
+    assert response.status_code == 200
+    assert response.json()["text"] == json.loads(Path("demo/response.json").read_text())["text"]
+
+
+def test_local_download_and_offline_cache(monkeypatch, tmp_path):
+    import requests
+    from unittest.mock import MagicMock
+    from news.local import checksum, ensure_file
+
+    path = tmp_path / "weights.bin"
+    path.write_bytes(b"complete")
+    expected = checksum(path)
+    path.write_bytes(b"damaged")
+    request = MagicMock()
+    monkeypatch.setattr(requests, "get", request)
+    response = request.return_value.__enter__.return_value
+    response.iter_content.side_effect = [[b"broken"], [b"com", b"plete"]]
+    with pytest.raises(RuntimeError, match="Контрольная сумма"):
+        ensure_file("https://example.org/", path, expected)
+    assert path.read_bytes() == b"damaged"
+    ensure_file("https://example.org/", path, expected)
+    assert path.read_bytes() == b"complete"
+    ensure_file("https://example.org/", path, expected)
+    assert request.call_count == 2

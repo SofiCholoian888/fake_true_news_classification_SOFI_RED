@@ -6,3 +6,5 @@ __pycache__/
 models/
 *.pyc
 scratch_run/
+.local-tools/
+.local-venv/

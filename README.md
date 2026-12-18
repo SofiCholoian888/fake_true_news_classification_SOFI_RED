@@ -8,6 +8,8 @@
 
 ## Как проверить проект
 
+**На Windows 10/11 x64** [скачайте ZIP](https://github.com/SofiCholoian888/fake_true_news_classification_SOFI_RED/archive/refs/heads/main.zip), распакуйте и дважды нажмите `START_WINDOWS.cmd`. После первой установки демо в браузере работает без сети. С тем же сервером можно запустить Telegram-бота. [Инструкция для защиты и решение проблем](WINDOWS.md).
+
 **В Telegram** откройте [@Ntrtonon_bot](https://t.me/Ntrtonon_bot), нажмите `/start` и отправьте голосовое или файл OGG до 60 секунд и 5 МБ. Бот отвечает, пока запущены сервер и Telegram-клиент.
 
 **Без Telegram и токена** откройте [Colab](https://colab.research.google.com/github/SofiCholoian888/fake_true_news_classification_SOFI_RED/blob/main/Final.ipynb) и выполните разделы «Подготовка Colab» и «Демонстрация без Telegram». Веса уже обучены. Первая загрузка моделей может занять несколько минут.

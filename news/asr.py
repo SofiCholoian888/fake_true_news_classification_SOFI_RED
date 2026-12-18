@@ -9,7 +9,6 @@ from urllib.request import urlretrieve
 from zipfile import ZipFile
 
 import numpy as np
-from vosk import KaldiRecognizer, Model, SetLogLevel
 
 MODEL = Path("models/vosk-model-small-ru-0.22")
 SHA256 = "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4"
@@ -45,6 +44,8 @@ def load_asr(engine=None):
     if engine != "vosk":
         raise ValueError("NEWS_ASR должен быть whisper или vosk")
 
+    from vosk import Model, SetLogLevel
+
     SetLogLevel(-1)
     return Model(str(prepare()))
 
@@ -52,15 +53,17 @@ def load_asr(engine=None):
 def decode(audio):
     if not audio or len(audio) > MAX_BYTES:
         raise ValueError("Нужно непустое аудио до 5 МБ.")
+    # Telegram даёт OGG/Opus, MediaRecorder в Chrome и Edge — WebM/Opus.
+    container = "matroska" if audio.startswith(b"\x1a\x45\xdf\xa3") else "ogg"
     try:
         pcm = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe",
-             "-f", "ogg", "-i", "pipe:0", "-t", str(MAX_SECONDS + 1), "-ac", "1",
+            [os.getenv("NEWS_FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-protocol_whitelist", "pipe",
+             "-f", container, "-i", "pipe:0", "-t", str(MAX_SECONDS + 1), "-ac", "1",
              "-ar", str(RATE), "-f", "s16le", "pipe:1"],
             input=audio, capture_output=True, check=True, timeout=30,
         ).stdout
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise ValueError("Не удалось прочитать OGG. Запишите голосовое заново.") from exc
+        raise ValueError("Не удалось прочитать OGG или WebM. Запишите голосовое заново.") from exc
     if len(pcm) > RATE * 2 * MAX_SECONDS:
         raise ValueError("Запишите сообщение до одной минуты.")
     if not pcm:
@@ -69,6 +72,8 @@ def decode(audio):
 
 
 def vosk_text(pcm, model):
+    from vosk import KaldiRecognizer
+
     recognizer = KaldiRecognizer(model, RATE)
     parts = []
     for pos in range(0, len(pcm), 8000):
@@ -80,7 +85,7 @@ def vosk_text(pcm, model):
 
 def transcribe(audio, model):
     pcm = decode(audio)
-    if isinstance(model, Model):
+    if not hasattr(model, "transcribe"):
         text = vosk_text(pcm, model)
     else:
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768

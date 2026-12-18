@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голос новостей · Классификация</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e31;--green:#00675e;--line:#cbd6d1;--muted:#526867}
+body{margin:0 auto;padding:0 28px 34px;max-width:1080px;background:#f7f7f2;color:var(--ink);font:16px/1.5 "Segoe UI",Arial,sans-serif}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:80px;border-bottom:1px solid var(--ink)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.4px}
+.brand svg{color:var(--green)}
+small,footer{font-size:14px;color:var(--muted)}
+#health:before{content:"";display:inline-block;width:8px;height:8px;background:currentColor;border-radius:100%;margin-right:7px}
+h1{font:normal clamp(38px,5.1vw,64px)/1.07 Georgia,serif;letter-spacing:-.035em;margin:44px 0 12px}
+p{margin:0;color:var(--muted)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:32px 0 22px}
+section{padding:28px;background:white;border:1px solid var(--line);border-radius:16px;min-width:0}
+section+section{background:#e8f1ec;border-color:#ccddd2}
+h2{font-size:21px;letter-spacing:-.4px;margin:0}
+.tag{color:var(--green);font-size:12px;letter-spacing:.09em;font-weight:700;text-transform:uppercase}
+#source{font-size:15px;overflow-wrap:anywhere;margin:26px 0 10px}
+audio{display:block;width:100%;height:46px}
+button{color:var(--ink);font:600 15px "Segoe UI",Arial,sans-serif;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:13px 10px;background:white}
+button:hover{border-color:var(--green);color:var(--green)}
+button:disabled{opacity:.55;cursor:wait}
+#classify{margin:18px 0 12px;width:100%;background:var(--green);color:white;border-color:transparent;font-size:16px}
+#classify:hover{background:#004e47}
+#record.active{background:#ffefeb;color:#a52a1c}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.note{min-height:26px;margin-top:12px}
+#reset{font-weight:400;padding:4px 0;border:none;text-decoration:underline;color:var(--green)}
+#text{font:normal 25px/1.35 Georgia,serif;margin:26px 0;color:var(--ink);min-height:70px;overflow-wrap:anywhere}
+.block{border-top:1px solid #c1d3cb;padding-top:20px}
+#label{font-weight:650;font-size:clamp(23px,3vw,31px);color:var(--green);margin:7px 0}
+#label.fake{color:#9e391e}
+footer{border-top:1px solid var(--line);padding-top:16px}
+a{color:var(--green)}
+@media(max-width:780px){main{grid-template-columns:1fr}body{padding:0 16px 24px}section{padding:20px}header{height:auto;padding:16px 0}h1{margin-top:28px}.brand{font-size:17px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M3 13v6M9 8v16M15 3v26M21 10v12M27 13v6"/></svg>Голос новостей</div>
+ <small id="health">Проверяем сервер</small>
+</header>
+<h1>Какой это заголовок?</h1>
+<p>Прочитайте одну новость по-русски или проверьте готовую запись. До 60 секунд и 5 МБ.</p>
+<main>
+<section>
+ <div class="row"><h2>Голосовое сообщение</h2><span class="tag">01 / Аудио</span></div>
+ <p id="source">Пример · Синтез речи Piper</p>
+ <audio controls src="/voice.ogg" id="player"></audio>
+ <button id="classify">Распознать и определить класс</button>
+ <div class="actions">
+  <button id="record">Записать голос</button>
+  <button id="upload">Выбрать файл</button>
+  <input hidden type="file" id="file" accept=".ogg,.oga,.webm,audio/ogg,audio/webm">
+ </div>
+ <div class="row note"><small>OGG или WebM</small><button id="reset" hidden>Вернуть пример</button></div>
+</section>
+<section aria-live="polite">
+ <div class="row"><h2>Расшифровка</h2><span class="tag">02 / Текст</span></div>
+ <p id="text">Здесь появится текст записи.</p>
+ <div class="block">
+  <span class="tag">03 / Прогноз модели</span>
+  <div id="label">—</div>
+  <small id="detail">Модель оценивает формулировку заголовка. Проверяйте факты по первоисточникам.</small>
+ </div>
+</section>
+</main>
+<footer><span id="models"></span><a href="/health" target="_blank" rel="noopener">Статус сервера</a></footer>
+<script>
+const el = id => document.getElementById(id);
+const player = el('player'), record = el('record'), classify = el('classify');
+const sample = el('source').textContent, disclaimer = el('detail').textContent;
+let selected, recorder, timer;
+function busy(wait) {
+  for (const id of ['record','upload','classify','reset']) el(id).disabled = wait;
+}
+function clearResult(message) {
+  el('text').textContent = message || 'Здесь появится текст записи.';
+  el('label').textContent = '—';
+  el('label').className = '';
+  el('detail').textContent = disclaimer;
+}
+function choose(blob,title) {
+  player.pause();
+  if (selected) URL.revokeObjectURL(player.src);
+  selected = blob;
+  player.src = blob ? URL.createObjectURL(blob) : '/voice.ogg';
+  el('source').textContent = title;
+  el('reset').hidden = !blob;
+  clearResult();
+}
+el('reset').onclick = () => choose(null,sample);
+el('upload').onclick = () => el('file').click();
+el('file').onchange = e => {
+  const blob = e.target.files[0];
+  if (blob) choose(blob,blob.name);
+  e.target.value = '';
+};
+record.onclick = async () => {
+  if (recorder?.state === 'recording') { recorder.stop(); return; }
+  let stream;
+  player.pause();
+  busy(true);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const chunks = [];
+    recorder = new MediaRecorder(stream,{mimeType:'audio/webm;codecs=opus'});
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      clearInterval(timer);
+      stream.getTracks().forEach(t => t.stop());
+      record.textContent = 'Записать голос';
+      record.classList.remove('active');
+      choose(new Blob(chunks,{type:'audio/webm'}),'Ваша запись с микрофона');
+      busy(false);
+    };
+    recorder.start();
+    let seconds = 0;
+    record.classList.add('active');
+    record.disabled = false;
+    record.textContent = 'Стоп · 0 с';
+    clearResult('Идёт запись. Прочитайте заголовок и нажмите «Стоп».');
+    timer = setInterval(() => {
+      record.textContent = 'Стоп · ' + (++seconds) + ' с';
+      if (seconds >= 59 && recorder.state === 'recording') recorder.stop();
+    },1000);
+  } catch {
+    stream?.getTracks().forEach(t => t.stop());
+    busy(false);
+    clearResult('Разрешите доступ к микрофону в Chrome или Edge либо выберите аудиофайл.');
+  }
+};
+classify.onclick = async () => {
+  busy(true);
+  clearResult('Распознаём речь и классифицируем заголовок…');
+  try {
+    const blob = selected || await (await fetch('/voice.ogg')).blob();
+    if (blob.size > 5*1024*1024) return clearResult('Выберите файл до 5 МБ.');
+    const form = new FormData();
+    form.append('audio',blob,'voice');
+    const response = await fetch('/predict',{method:'POST',body:form});
+    const data = await response.json();
+    if (!response.ok) return clearResult(data.detail || 'Не удалось прочитать запись.');
+    el('text').textContent = data.text;
+    el('label').textContent = data.class_name;
+    el('label').className = data.label ? 'fake' : '';
+  } catch {
+    clearResult('Нет ответа сервера. Проверьте окно запуска.');
+  } finally { busy(false); }
+};
+fetch('/health').then(r=>r.json()).then(data=>{
+  el('health').textContent = 'Локальный сервер готов';
+  el('health').style.color = 'var(--green)';
+  el('models').textContent = (data.asr === 'whisper' ? 'Whisper small' : 'Vosk') + '  →  ' + data.model;
+}).catch(()=>{el('health').textContent = 'Сервер недоступен';});
+</script>
+</body>
+</html>

@@ -2,8 +2,10 @@
 from contextlib import asynccontextmanager
 from threading import Lock
 import os
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from news.asr import MAX_BYTES, load_asr, transcribe
 from news.models import NAMES, normalize
@@ -20,6 +22,19 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 lock = Lock()
+
+
+DEMO = Path(__file__).resolve().parents[1] / "demo"
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(DEMO / "index.html")
+
+
+@app.get("/voice.ogg", include_in_schema=False)
+def example():
+    return FileResponse(DEMO / "voice.ogg", media_type="audio/ogg")
 
 
 @app.get("/health")
