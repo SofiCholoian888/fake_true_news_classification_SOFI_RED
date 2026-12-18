@@ -11,7 +11,7 @@ from sklearn.metrics import (accuracy_score, average_precision_score, confusion_
 from sklearn.pipeline import make_pipeline, make_union
 
 from news.models import normalize
-from news.predict import BLENDS, LR, combine, component_scores
+from news.predict import BLENDS, KERNEL, LR, combine, component_scores
 
 SEED = 58
 
@@ -65,6 +65,8 @@ def fit_linear(train, val, history):
 
 def select(models, val, history, dest):
     scores = component_scores(models, val.input)
+    if KERNEL in scores:
+        validate(KERNEL, "CV train", val.label, scores[KERNEL], history)
     for name, members in BLENDS.items():
         validate(name, "equal", val.label, combine(scores, members), history)
     table = pd.DataFrame(history)
@@ -82,6 +84,9 @@ def evaluate(models, test, winner, dest):
     predictions = test[["parent_id", "text", "label"]].copy()
     rows, matrices = [], {}
     scores = component_scores(models, test.input)
+    if KERNEL in scores:
+        previous = "LR + CNN + RuBERT"
+        scores[previous] = combine(scores, BLENDS[previous])
     if winner in BLENDS:
         scores[winner] = combine(scores, BLENDS[winner])
     for name, score in scores.items():

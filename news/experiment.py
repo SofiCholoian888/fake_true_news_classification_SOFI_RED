@@ -6,7 +6,7 @@ import torch
 
 from news.deep import MeanBert, SubwordCNN, backbone
 from news.optimize import train_head
-from news.predict import BERT, CNN, FILES, LR, export_head, load_models
+from news.predict import BERT, CNN, FILES, KERNEL, LR, export_head, load_models
 from news.train import SEED, evaluate, fit_linear, read_data, select
 
 
@@ -25,6 +25,17 @@ def fit_bert(train, val, history, dest):
     export_head(model, dest / FILES[BERT])
 
 
+def fit_large(train, dest):
+    from news.contextual import encode, load_encoder
+    from news.kernel import fit_kernel
+
+    pair = load_encoder("RuBERT-base")
+    if torch.cuda.is_available():
+        pair[1].cuda()
+    features, _ = encode(pair, train.input, verbose=True)
+    fit_kernel(features, train, dest)
+
+
 def run(dest=Path("scratch_run")):
     dest.mkdir(exist_ok=True)
     train, val, test = read_data()
@@ -34,7 +45,8 @@ def run(dest=Path("scratch_run")):
     fit_cnn(train, val, history, dest)
     torch.set_num_threads(2)
     fit_bert(train, val, history, dest)
-    models = load_models(dest, [LR, CNN, BERT])
+    fit_large(train, dest)
+    models = load_models(dest, [LR, CNN, BERT, KERNEL])
     winner = select(models, val, history, dest)
     evaluate(models, test, winner, dest)
 

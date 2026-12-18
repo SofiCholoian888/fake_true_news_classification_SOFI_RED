@@ -11,6 +11,7 @@ from news.deep import MeanBert, SubwordCNN, backbone
 from news.models import bert_inputs, probabilities
 
 LR, CNN, BERT = "TF-IDF + LR", "SubwordCNN", "RuBERT + mean"
+KERNEL = "RuBERT-base RBF"
 FILES = {CNN: "cnn.safetensors", BERT: "bert.safetensors"}
 BLENDS = {
     "LR + CNN": [LR, CNN],
@@ -47,13 +48,19 @@ def load_models(path, members):
             models[CNN] = (tokenizer, restore_head(cnn, path / FILES[CNN]))
         if BERT in members:
             models[BERT] = (tokenizer, restore_head(MeanBert(encoder), path / FILES[BERT]))
+    if KERNEL in members:
+        from news.kernel import KernelPredictor
+
+        models[KERNEL] = KernelPredictor(path / "rubert_svm.npz")
     return models
 
 
 def component_scores(models, texts):
     scores = {}
     for name, predictor in models.items():
-        if name == LR:
+        if name == KERNEL:
+            scores[name] = predictor(texts)
+        elif name == LR:
             scores[name] = predictor.predict_proba(texts)[:, 1]
         else:
             tokenizer, model = predictor
@@ -68,7 +75,7 @@ def combine(scores, members):
 def load_predictor(path=Path("results")):
     name = json.loads((path / "selected.json").read_text())["model"]
     members = BLENDS.get(name, [name])
-    if not set(members) <= {LR, CNN, BERT}:
+    if not set(members) <= {LR, CNN, BERT, KERNEL}:
         raise ValueError("Неизвестная модель")
     models = load_models(path, members)
     return name, lambda texts: combine(component_scores(models, texts), members)
