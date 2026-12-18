@@ -1,6 +1,7 @@
 """Локальный HTTP-сервис. Запуск из корня проекта через uvicorn."""
 from contextlib import asynccontextmanager
 from threading import Lock
+import os
 
 from fastapi import FastAPI, HTTPException, UploadFile
 
@@ -11,7 +12,8 @@ from news.predict import load_predictor
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.asr = load_asr()
+    app.state.engine = os.getenv("NEWS_ASR", "whisper")
+    app.state.asr = load_asr(app.state.engine)
     app.state.name, app.state.predict = load_predictor()
     yield
 
@@ -22,7 +24,7 @@ lock = Lock()
 
 @app.get("/health")
 def health():
-    return {"model": app.state.name}
+    return {"model": app.state.name, "asr": app.state.engine}
 
 
 @app.post("/predict")
@@ -38,4 +40,4 @@ def predict(audio: UploadFile):
         score = float(app.state.predict([normalize(text)])[0])
     label = int(score >= 0.5)
     return {"text": text, "label": label, "class_name": NAMES[label],
-            "score_fake": score, "model": app.state.name}
+            "score_fake": score, "model": app.state.name, "asr": app.state.engine}

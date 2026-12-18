@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from news.benchmark import BASE, datasets, leaderboard
-from news.predict import KERNEL
+from news.predict import WEIGHTED
 from news.recurrent import AttentiveRNN
 
 SEARCH = Path("results/search")
@@ -25,9 +25,9 @@ def test_selection_and_validation_boundaries():
     result = leaderboard(inputs, val, pilot).reset_index(drop=True)
     recorded = pd.read_csv(SEARCH / "leaderboard.csv")
     pd.testing.assert_frame_equal(result, recorded)
-    assert len(result) == 51 and result.model.is_unique
+    assert len(result) == 53 and result.model.is_unique
     assert result.iloc[0].model == json.loads(Path("results/selected.json").read_text())["model"]
-    assert result.iloc[0].model == KERNEL
+    assert result.iloc[0].model == WEIGHTED
 
 
 def test_kernel_grid_and_export():

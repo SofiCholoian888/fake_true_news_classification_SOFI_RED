@@ -17,7 +17,7 @@ async def start(update, context):
 
 async def forward(audio):
     url = os.getenv("NEWS_SERVER", "http://127.0.0.1:8765").rstrip("/")
-    async with httpx.AsyncClient(timeout=180) as client:
+    async with httpx.AsyncClient(timeout=600) as client:
         response = await client.post(url + "/predict",
                                      files={"audio": ("voice.ogg", audio, "audio/ogg")})
     if response.status_code in (400, 413):

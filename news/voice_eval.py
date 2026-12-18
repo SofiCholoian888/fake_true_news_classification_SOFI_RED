@@ -1,4 +1,4 @@
-"""Аудит того же ASR, что в боте. Опционально установить piper-tts==1.4.2."""
+"""Аудит базовой версии Vosk. Опционально установить piper-tts==1.4.2."""
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -21,7 +21,7 @@ def sample():
 def generate():
     from piper import PiperVoice
 
-    recognizer = load_asr()
+    recognizer = load_asr("vosk")
     path = Path("models/irina.onnx")
     for suffix in ("", ".json"):
         if not Path(str(path) + suffix).is_file():

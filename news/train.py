@@ -68,7 +68,9 @@ def select(models, val, history, dest):
     if KERNEL in scores:
         validate(KERNEL, "CV train", val.label, scores[KERNEL], history)
     for name, members in BLENDS.items():
-        validate(name, "equal", val.label, combine(scores, members), history)
+        if set(members) <= scores.keys():
+            setting = "weighted" if isinstance(members, dict) else "equal"
+            validate(name, setting, val.label, combine(scores, members), history)
     table = pd.DataFrame(history)
     table.to_csv(dest / "validation.csv", index=False)
     winners = table.loc[table.groupby("model", sort=False).macro_f1.idxmax()]

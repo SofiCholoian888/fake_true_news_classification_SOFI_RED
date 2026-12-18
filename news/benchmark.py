@@ -10,7 +10,7 @@ from sklearn.metrics import f1_score
 from news.deep import backbone
 from news.models import bert_inputs, normalize, probabilities
 from news.optimize import train_head
-from news.predict import BERT, CNN, LR, component_scores, export_head, load_models
+from news.predict import BERT, CNN, LR, KERNEL, MIXES, mix_scores, component_scores, export_head, load_models
 from news.recurrent import AttentiveRNN
 from news.train import SEED
 
@@ -68,8 +68,10 @@ class Trial:
 
 
 def variants(scores):
-    """Фиксированное правило. Четвёртый участник имеет тот же вес, что и остальные."""
+    """Базовая сетка плюс два дополнительных веса для SVM."""
     yield BASE, scores[BASE]
+    for tag, weight in MIXES.items():
+        yield tag, mix_scores(scores[KERNEL], scores[BASE], weight)
     for name in sorted(set(scores) - {BASE}):
         yield name, scores[name]
         yield f"v2 + {name}", (3 * scores[BASE] + scores[name]) / 4

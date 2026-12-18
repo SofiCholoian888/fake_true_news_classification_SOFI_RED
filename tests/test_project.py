@@ -131,3 +131,35 @@ def test_saved_validation_and_speech():
     pilot = pd.read_csv("results/voice_pilot.csv").set_index("ASR")
     assert set(pilot.index) == {"vosk_ru", "whisper_small"}
     assert (pilot.N == 900).all()
+
+
+def test_silence(server):
+    import subprocess
+    data = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                    "anullsrc=r=16000:cl=mono", "-t", "2", "-c:a", "libopus",
+                                    "-f", "ogg", "pipe:1"])
+    response = server.post("/predict", files={"audio": ("silent.ogg", data)})
+    assert response.status_code == 400
+    assert "речь" in response.json()["detail"]
+
+
+def test_exact_group_permutation():
+    from itertools import product
+    from news.audit import permutation_p, _macro
+    a = np.array([[2, 0, 0, 1], [0, 1, 2, 0], [1, 0, 0, 0]])
+    b = np.array([[0, 2, 1, 0], [0, 1, 2, 0], [0, 1, 0, 0]])
+    def statistic(mask):
+        x = np.where(np.array(mask)[:, None], a, b).sum(0)
+        return abs(_macro(x) - _macro((a+b).sum(0) - x))
+    expected = np.mean([statistic(mask) >= statistic([0]*3)
+                        for mask in product([0, 1], repeat=3)])
+    assert permutation_p(a, b) == expected
+    assert permutation_p(a, a) == 1
+
+
+def test_weighted_scores_match_benchmark():
+    from news.predict import BLENDS, WEIGHTED, KERNEL, combine, mix_scores
+    table = pd.read_csv("results/test_predictions.csv")
+    direct = mix_scores(table[KERNEL], table["LR + CNN + RuBERT"], .75)
+    np.testing.assert_allclose(combine(table, BLENDS[WEIGHTED]), direct)
+    np.testing.assert_allclose(table[WEIGHTED], direct)

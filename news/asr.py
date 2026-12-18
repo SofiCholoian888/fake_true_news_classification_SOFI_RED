@@ -1,12 +1,14 @@
 """Локальное распознавание коротких голосовых сообщений."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.request import urlretrieve
 from zipfile import ZipFile
 
+import numpy as np
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 MODEL = Path("models/vosk-model-small-ru-0.22")
@@ -30,12 +32,24 @@ def prepare():
     return MODEL
 
 
-def load_asr():
+WHISPER_REVISION = "536b0662742c02347bc0e980a01041f333bce120"
+
+
+def load_asr(engine=None):
+    engine = engine or os.getenv("NEWS_ASR", "whisper")
+    if engine == "whisper":
+        from faster_whisper import WhisperModel
+
+        return WhisperModel(os.getenv("WHISPER_PATH", "Systran/faster-whisper-small"),
+                            revision=WHISPER_REVISION, device="cpu", compute_type="int8")
+    if engine != "vosk":
+        raise ValueError("NEWS_ASR должен быть whisper или vosk")
+
     SetLogLevel(-1)
     return Model(str(prepare()))
 
 
-def transcribe(audio, model):
+def decode(audio):
     if not audio or len(audio) > MAX_BYTES:
         raise ValueError("Нужно непустое аудио до 5 МБ.")
     try:
@@ -49,14 +63,35 @@ def transcribe(audio, model):
         raise ValueError("Не удалось прочитать OGG. Запишите голосовое заново.") from exc
     if len(pcm) > RATE * 2 * MAX_SECONDS:
         raise ValueError("Запишите сообщение до одной минуты.")
+    if not pcm:
+        raise ValueError("Запись не содержит звука.")
+    return pcm
+
+
+def vosk_text(pcm, model):
     recognizer = KaldiRecognizer(model, RATE)
     parts = []
     for pos in range(0, len(pcm), 8000):
         if recognizer.AcceptWaveform(pcm[pos:pos + 8000]):
             parts.append(json.loads(recognizer.Result())["text"])
     parts.append(json.loads(recognizer.FinalResult())["text"])
-    text = " ".join(filter(None, parts)).strip()
-    if not text:
+    return " ".join(filter(None, parts)).strip()
+
+
+def transcribe(audio, model):
+    pcm = decode(audio)
+    if isinstance(model, Model):
+        text = vosk_text(pcm, model)
+    else:
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        segments, _ = model.transcribe(
+            samples, language="ru", task="transcribe", beam_size=5,
+            temperature=0.0, condition_on_previous_text=False,
+            vad_filter=True, vad_parameters={"min_speech_duration_ms": 150,
+                                             "speech_pad_ms": 350},
+        )
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+    if not any(char.isalnum() for char in text):
         raise ValueError("Не удалось распознать речь. Повторите заголовок по-русски.")
     return text
 

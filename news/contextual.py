@@ -1,4 +1,6 @@
 """Замороженные языковые модели для классификации русских заголовков."""
+import os
+
 import numpy as np
 import torch
 
@@ -14,6 +16,8 @@ def load_encoder(name):
     from transformers import AutoModel, AutoTokenizer
 
     source, rev = ENCODERS[name]
+    if name == "RuBERT-base":
+        source = os.environ.get("RUBERT_BASE_PATH", source)
     # Обе модели используют BertPreTokenizer / XLM-R, без регулярных выражений Mistral.
     tokenizer = AutoTokenizer.from_pretrained(source, revision=rev, do_lower_case=False,
                                                fix_mistral_regex=False)

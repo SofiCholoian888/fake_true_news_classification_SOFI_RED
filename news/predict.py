@@ -13,11 +13,21 @@ from news.models import bert_inputs, probabilities
 LR, CNN, BERT = "TF-IDF + LR", "SubwordCNN", "RuBERT + mean"
 KERNEL = "RuBERT-base RBF"
 FILES = {CNN: "cnn.safetensors", BERT: "bert.safetensors"}
+WEIGHTED = "SVM 75% + v2 25%"
+MIXES = {"SVM 50% + v2 50%": .5, WEIGHTED: .75}
+
+
+def mix_scores(svm, v2, weight):
+    return weight * svm + (1 - weight) * v2
+
+
 BLENDS = {
     "LR + CNN": [LR, CNN],
     "LR + RuBERT": [LR, BERT],
     "CNN + RuBERT": [CNN, BERT],
     "LR + CNN + RuBERT": [LR, CNN, BERT],
+    **{name: {KERNEL: w, LR: (1-w)/3, CNN: (1-w)/3, BERT: (1-w)/3}
+       for name, w in MIXES.items()},
 }
 
 
@@ -69,7 +79,9 @@ def component_scores(models, texts):
 
 
 def combine(scores, members):
-    return np.mean([scores[m] for m in members], axis=0, dtype=np.float64)
+    values = np.asarray([scores[m] for m in members], dtype=np.float64)
+    weights = list(members.values()) if isinstance(members, dict) else None
+    return np.average(values, axis=0, weights=weights)
 
 
 def load_predictor(path=Path("results")):
