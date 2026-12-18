@@ -1,4 +1,5 @@
 """Telegram-клиент. Аудио отправляется в FastAPI без записи на диск."""
+import logging
 import os
 
 import httpx
@@ -53,7 +54,14 @@ def build_bot(token):
 
 
 if __name__ == "__main__":
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    # Telegram Bot API включает токен в URL. Не логируем HTTP-запросы.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    token = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("token") or "").strip()
     if not token:
         raise SystemExit("Задайте TELEGRAM_BOT_TOKEN в окружении.")
-    build_bot(token).run_polling()
+    async def ready(application):
+        print(f"Telegram @{application.bot.username} подключён", flush=True)
+
+    application = build_bot(token)
+    application.post_init = ready
+    application.run_polling(allowed_updates=["message"])

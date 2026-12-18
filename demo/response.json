@@ -2,6 +2,6 @@
   "text": "в москве открыли новую станции метро",
   "label": 0,
   "class_name": "Реальная новость",
-  "score_fake": 0.021399418325786373,
-  "model": "TF-IDF + LR"
+  "score_fake": 0.005127397963464161,
+  "model": "LR + CNN + RuBERT"
 }

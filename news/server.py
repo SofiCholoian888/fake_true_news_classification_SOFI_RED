@@ -1,42 +1,12 @@
 """Локальный HTTP-сервис. Запуск из корня проекта через uvicorn."""
 from contextlib import asynccontextmanager
-import json
-from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from safetensors.torch import load_file
-import torch
 
 from news.asr import MAX_BYTES, load_asr, transcribe
-from news.models import (NAMES, TextCNN, bert_inputs, cnn_inputs, normalize,
-                         probabilities, rubert)
-
-
-def load_predictor(path=Path("results")):
-    name = json.loads((path / "selected.json").read_text())["model"]
-    if name == "TF-IDF + LR":
-        import joblib
-
-        model = joblib.load(path / "linear.joblib")
-        return name, lambda texts: model.predict_proba(texts)[:, 1]
-    if name == "RuBERT-tiny2":
-        tokenizer, model = rubert()
-        encode = lambda texts: bert_inputs(texts, tokenizer)
-    elif name == "TextCNN":
-        vocab = json.loads((path / "vocab.json").read_text())
-        model = TextCNN(len(vocab) + 2)
-        encode = lambda texts: cnn_inputs(texts, vocab)
-    else:
-        raise ValueError(f"Неизвестная модель {name}")
-    weights = load_file(path / "weights.safetensors")
-    params = {k: p for k, p in model.named_parameters() if p.requires_grad}
-    if params.keys() != weights.keys():
-        raise ValueError("Неполный набор параметров")
-    with torch.no_grad():
-        for key, param in params.items():
-            param.copy_(weights[key])
-    return name, lambda texts: probabilities(model, encode(texts))
+from news.models import NAMES, normalize
+from news.predict import load_predictor
 
 
 @asynccontextmanager

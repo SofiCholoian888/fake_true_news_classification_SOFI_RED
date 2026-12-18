@@ -74,3 +74,60 @@ def test_telegram_handler_to_api(server, monkeypatch):
     asyncio.run(bot.voice(update, context))
     assert "минуты" in message.reply_text.await_args.args[0]
     assert context.bot.get_file.await_count == 1
+
+
+def test_deep_models_ignore_padding():
+    import torch
+    from news.deep import SubwordCNN
+
+    torch.manual_seed(58)
+    cnn = SubwordCNN(torch.nn.Embedding(50, 16)).eval()
+    tokens = torch.tensor([[1, 5, 6, 2]])
+    padded = torch.tensor([[1, 5, 6, 2, 0, 0, 0]])
+    with torch.inference_mode():
+        a = cnn(tokens, tokens.ne(0))
+        b = cnn(padded, padded.ne(0))
+    torch.testing.assert_close(a, b)
+
+
+def test_paired_estimate_and_wer():
+    from news.audit import paired_interval, word_edits
+
+    _, _, test = read_data()
+    assert word_edits("Новая станция метро", "новую станцию метро") == (2, 3)
+    assert word_edits("Ёлка, на площади!", "елка на площади") == (0, 3)
+    assert word_edits("Три новых станции", "") == (3, 3)
+    np.testing.assert_array_equal(paired_interval(test, test.label, test.label, 20), [0, 0])
+
+
+def test_blend_matches_individual_predictions():
+    from news.predict import BLENDS, combine
+
+    name = json.loads(Path("results/selected.json").read_text())["model"]
+    scores = pd.read_csv("results/test_predictions.csv")
+    if name in BLENDS:
+        np.testing.assert_allclose(combine(scores, BLENDS[name]), scores[name], atol=1e-6)
+
+
+def test_asr_audit_matches_validation():
+    from news.voice_eval import sample
+
+    expected = sample()
+    recorded = pd.read_csv("data/vosk_val.csv")
+    np.testing.assert_array_equal(recorded.parent_id, expected.parent_id)
+    np.testing.assert_array_equal(recorded.reference, expected.text_tts)
+    assert recorded.text.notna().all()
+
+
+def test_saved_validation_and_speech():
+    from news.predict import BERT, CNN, LR, component_scores, load_models
+
+    _, val, _ = read_data()
+    models = load_models(Path("results"), [LR, CNN, BERT])
+    best = pd.read_csv("results/validation.csv").groupby("model").macro_f1.max()
+    for name, scores in component_scores(models, val.input).items():
+        score = f1_score(val.label, scores >= .5, average="macro")
+        assert score == pytest.approx(best[name])
+    pilot = pd.read_csv("results/voice_pilot.csv").set_index("ASR")
+    assert set(pilot.index) == {"vosk_ru", "whisper_small"}
+    assert (pilot.N == 900).all()

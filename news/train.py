@@ -1,17 +1,17 @@
 """Сравнение на фиксированных выборках проекта."""
 import json
-from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
-import torch
-from safetensors.torch import save_file
+from scipy.sparse import hstack
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (accuracy_score, average_precision_score, confusion_matrix,
                              f1_score, roc_auc_score)
+from sklearn.pipeline import make_pipeline, make_union
 
-from news.models import (BATCH, TextCNN, bert_inputs, cnn_inputs, logistic, logits,
-                         normalize, probabilities, rubert, vocabulary)
+from news.models import normalize
+from news.predict import BLENDS, LR, combine, component_scores
 
 SEED = 58
 
@@ -42,96 +42,56 @@ def validate(name, setting, y, scores, history):
 
 
 def fit_linear(train, val, history):
+    vectorizers = {
+        "W": TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True),
+        "C": TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=2, sublinear_tf=True),
+        "X": TfidfVectorizer(analyzer="char", ngram_range=(2, 6), min_df=2, sublinear_tf=True),
+    }
+    # Каждая ветвь обучается один раз, независимо от количества комбинаций.
+    features = {key: (v.fit_transform(train.input), v.transform(val.input))
+                for key, v in vectorizers.items()}
     best = -1
-    for c in (0.5, 2, 8):
-        model = logistic(c).fit(train.input, train.label)
-        f1 = validate("TF-IDF + LR", f"C={c}", val.label,
-                      model.predict_proba(val.input)[:, 1], history)
-        if f1 > best:
-            best, selected = f1, model
+    for keys in ("WX", "WCX", "X", "WC"):
+        x, v = (hstack(rows).tocsr() for rows in zip(*(features[k] for k in keys)))
+        for c in (2, 8, 32):
+            lr = LogisticRegression(C=c, solver="liblinear", random_state=SEED, max_iter=500)
+            lr.fit(x, train.label)
+            score = validate(LR, f"{keys} C={c}", val.label, lr.predict_proba(v)[:, 1], history)
+            if score > best:
+                best = score
+                selected = make_pipeline(make_union(*(vectorizers[k] for k in keys)), lr)
     return selected
 
 
-def fit_neural(name, model, x, y, x_val, y_val, history, lr, epochs):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model.to(device)
-    params = {k: p for k, p in model.named_parameters() if p.requires_grad}
-    print(name, device, "обучаемых параметров", sum(p.numel() for p in params.values()))
-    optimizer = torch.optim.AdamW(params.values(), lr=lr, weight_decay=0.01)
-    best = -1
-    for epoch in range(1, epochs + 1):
-        model.train()
-        for idx in torch.randperm(len(y)).split(BATCH):
-            optimizer.zero_grad()
-            loss = torch.nn.functional.cross_entropy(logits(model, x, idx), y[idx].to(device))
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(params.values(), 1.0)
-            optimizer.step()
-        f1 = validate(name, f"epoch={epoch}", y_val, probabilities(model, x_val), history)
-        if f1 > best:
-            best = f1
-            state = {k: p.detach().cpu().clone() for k, p in params.items()}
-    with torch.no_grad():
-        for k, p in params.items():
-            p.copy_(state[k])
-    return model.eval()
-
-
-def fit_cnn(train, val, history):
-    torch.manual_seed(SEED)
-    vocab = vocabulary(train.input)
-    model = fit_neural("TextCNN", TextCNN(len(vocab) + 2), cnn_inputs(train.input, vocab),
-                       torch.tensor(train.label.values), cnn_inputs(val.input, vocab),
-                       val.label, history, lr=0.003, epochs=8)
-    return vocab, model
-
-
-def fit_bert(train, val, history):
-    torch.manual_seed(SEED)
-    tokenizer, model = rubert()
-    model = fit_neural("RuBERT-tiny2", model, bert_inputs(train.input, tokenizer),
-                       torch.tensor(train.label.values), bert_inputs(val.input, tokenizer),
-                       val.label, history, lr=5e-5, epochs=5)
-    return tokenizer, model
-
-
-def select(history, linear, cnn, bert, dest=Path("results")):
-    dest.mkdir(exist_ok=True)
+def select(models, val, history, dest):
+    scores = component_scores(models, val.input)
+    for name, members in BLENDS.items():
+        validate(name, "equal", val.label, combine(scores, members), history)
     table = pd.DataFrame(history)
     table.to_csv(dest / "validation.csv", index=False)
     winners = table.loc[table.groupby("model", sort=False).macro_f1.idxmax()]
     print(winners.to_string(index=False))
     winner = winners.loc[winners.macro_f1.idxmax(), "model"]
     print("Выбор для бота по val —", winner)
-    if winner == "TF-IDF + LR":
-        joblib.dump(linear, dest / "linear.joblib", compress=3)
-    else:
-        if winner == "TextCNN":
-            (dest / "vocab.json").write_text(json.dumps(cnn[0], ensure_ascii=False))
-            model = cnn[1]
-        else:
-            model = bert[1]
-        save_file({k: p.detach().cpu() for k, p in model.named_parameters()
-                   if p.requires_grad}, dest / "weights.safetensors")
     (dest / "selected.json").write_text(json.dumps({"model": winner}))
     return winner
 
 
-def evaluate(test, linear, cnn, bert, dest=Path("results")):
+def evaluate(models, test, winner, dest):
     y = test.label
     predictions = test[["parent_id", "text", "label"]].copy()
     rows, matrices = [], {}
-    for name, scores in {
-        "TF-IDF + LR": linear.predict_proba(test.input)[:, 1],
-        "TextCNN": probabilities(cnn[1], cnn_inputs(test.input, cnn[0])),
-        "RuBERT-tiny2": probabilities(bert[1], bert_inputs(test.input, bert[0])),
-    }.items():
-        pred = (scores >= 0.5).astype(int)
-        predictions[name] = scores
-        matrices[name] = confusion_matrix(y, pred, labels=[0, 1])
+    scores = component_scores(models, test.input)
+    if winner in BLENDS:
+        scores[winner] = combine(scores, BLENDS[winner])
+    for name, score in scores.items():
+        pred = (score >= .5).astype(int)
+        predictions[name] = score
+        matrix = confusion_matrix(y, pred, labels=[0, 1])
+        matrices[name] = matrix
         rows.append([name, accuracy_score(y, pred), f1_score(y, pred, average="macro"),
-                     f1_score(y, pred, average="weighted"), average_precision_score(y, scores),
-                     roc_auc_score(y, scores)])
+                     f1_score(y, pred, average="weighted"), average_precision_score(y, score),
+                     roc_auc_score(y, score)])
     table = pd.DataFrame(rows, columns=["model", "accuracy", "macro-F1", "weighted-F1",
                                         "PR-AUC (AP)", "ROC-AUC"])
     table.to_csv(dest / "test_metrics.csv", index=False)
